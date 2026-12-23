@@ -11,6 +11,8 @@ use der::{
     AnyRef, BitStringRef, Decode, Encode, Error, ErrorKind, GeneralizedTime, Ia5StringRef, IntRef, Null,
     ObjectIdentifier, OctetStringRef, PrintableStringRef, SetOfVec, UintRef, UtcTime, Utf8StringRef,
 };
+use pkcs8::PrivateKeyInfoRef;
+use spki::{AlgorithmIdentifierRef, SubjectPublicKeyInfoRef};
 
 fn value(digit: u8) -> u8 {
     if digit <= b'9' { digit - b'0' } else { digit - b'a' + 10 }
@@ -96,6 +98,9 @@ fn read(name: &str, input: &[u8]) -> String {
         "seq" => answer::<Vec<u8>>(input),
         "set" => answer::<SetOfVec<u8>>(input),
         "seqint" => answer::<Vec<IntRef>>(input),
+        "algid" => answer::<AlgorithmIdentifierRef>(input),
+        "spki" => answer::<SubjectPublicKeyInfoRef>(input),
+        "pkcs8" => answer::<PrivateKeyInfoRef>(input),
         _ => format!("no type {}", name),
     }
 }

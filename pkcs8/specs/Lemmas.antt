@@ -1,0 +1,129 @@
+-- Copyright 2026 The der-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- No two PrivateKeyInfo values have one content.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from RattleGenerated.Prelude use None, Option, Some, inl, inr, ⊤, ◌⊎◌
+from Rattle.der.specs use Maybe, Only, bit_string_content, optional_encoding, tlv, unsigned
+from Rattle.der.specs.Lemmas.Lengths use content_shorter, tlv_some, tlv_unique
+from Rattle.der.types use Integer, OctetString, Tag
+from Rattle.pkcs8.specs use
+    key_content, key_fits, octets_encoding, octets_fits, public_encoding, public_fits, public_part, public_tag,
+    version_encoding, version_fits, version_of
+from Rattle.pkcs8.types use PrivateKeyInfoRef
+from Rattle.spki.specs use algorithm_encoding, algorithm_whole_fits
+from Rattle.spki.types use AlgorithmIdentifierRef
+from Rattle.spki.specs.Lemmas use algorithm_whole_unique, small_content
+from native.List use length, length-append
+from std.List use List, [], append-nil, ◌++◌, ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- A TLV at the front of something short enough has a short enough content.
+pub front_small : (tag : Tag) (content rest : List ℕ) → length (tlv tag content ++ rest) < 2 ^ 32 →
+    length content < 2 ^ 32
+front_small tag content rest small =
+    omega only (small, length-append (tlv tag content) rest, content_shorter tag content)
+
+pub public_unique : (p q : Option (ℕ × List ℕ)) → Maybe public_fits p → Maybe public_fits q →
+    optional_encoding public_encoding p ≡ optional_encoding public_encoding q → p ≡ q
+public_unique None None _ _ _ = refl
+public_unique None (Some b) _ _ same = absurd (omega only (tlv_some public_tag (bit_string_content b), ap length same))
+public_unique (Some a) None _ _ same = absurd (omega only (tlv_some public_tag (bit_string_content a), ap length same))
+public_unique (Some a) (Some b) fa fb same =
+    let parts = tlv_unique public_tag (a.0 ∷ a.1) (b.0 ∷ b.1) [] []
+      (small_content public_tag (a.0 ∷ a.1) fa.1) (small_content public_tag (b.0 ∷ b.1) fb.1)
+      (append-nil (public_encoding a) ∙ same ∙ sym (append-nil (public_encoding b))) in
+    let both = parts.0 in
+    ap Some (cc both)
+
+pub key_unique : (a b : PrivateKeyInfoRef) → key_fits a → key_fits b → key_content a ≡ key_content b → a ≡ b
+key_unique a b fa fb same =
+    let tail_a = octets_encoding a.private_key ++ optional_encoding public_encoding a.public_key in
+    let tail_b = octets_encoding b.private_key ++ optional_encoding public_encoding b.public_key in
+    let rest_a = algorithm_encoding a.algorithm ++ tail_a in
+    let rest_b = algorithm_encoding b.algorithm ++ tail_b in
+    let small_a : length (tlv Integer (unsigned (version_of a.public_key)) ++ rest_a) < 2 ^ 32 = fa.3 in
+    let small_b : length (tlv Integer (unsigned (version_of b.public_key)) ++ rest_b) < 2 ^ 32 = fb.3 in
+    let first = tlv_unique Integer (unsigned (version_of a.public_key)) (unsigned (version_of b.public_key)) rest_a rest_b
+      (front_small Integer _ rest_a small_a) (front_small Integer _ rest_b small_b) same in
+    let second = algorithm_whole_unique a.algorithm b.algorithm tail_a tail_b fa.0 fb.0 first.1 in
+    let third = tlv_unique OctetString a.private_key b.private_key (optional_encoding public_encoding a.public_key)
+      (optional_encoding public_encoding b.public_key) (small_content OctetString a.private_key fa.1.1)
+      (small_content OctetString b.private_key fb.1.1) second.1 in
+    let algorithms = second.0 in
+    let private_keys = third.0 in
+    let public_keys = public_unique a.public_key b.public_key fa.2 fb.2 third.1 in
+    cc (algorithms, private_keys, public_keys)
+
+-- ---- For the reader
+
+pub version_below : (q : Option (ℕ × List ℕ)) → version_of q < 2 ^ 8
+version_below None = omega
+version_below (Some _) = omega
+
+-- The version of a value fits a u8.
+pub version_fit : (k : PrivateKeyInfoRef) → key_fits k → version_fits (version_of k.public_key)
+version_fit k fits =
+    let v = version_of k.public_key in
+    let rest = algorithm_encoding k.algorithm ++ (octets_encoding k.private_key ++ public_part k.public_key) in
+    let small : length (tlv Integer (unsigned v) ++ rest) < 2 ^ 32 = fits.3 in
+    (version_below k.public_key , omega only (small, length-append (tlv Integer (unsigned v)) rest))
+
+pub public_none : (q : Option (ℕ × List ℕ)) → public_part q ≡ [] → q ≡ None
+public_none None _ = refl
+public_none (Some p) same = absurd (omega only (tlv_some public_tag (bit_string_content p), ap length same))
+
+pub public_some : (q : Option (ℕ × List ℕ)) (r : List ℕ) → Maybe public_fits q → r ≡ public_part q →
+    (r ≡ [] → ⊥) → (p : ℕ × List ℕ) × (q ≡ Some p) × public_fits p × (r ≡ public_encoding p ++ [])
+public_some None r _ same empty = absurd (empty same)
+public_some (Some p) r fits same _ = (p , refl , fits , same ∙ sym (append-nil (public_encoding p)))
+
+-- What the reader of the public key found, for a value whose encoding the input is
+pub public_read : (r3 r4 reader : List ℕ) (q read : Option (ℕ × List ℕ)) → r3 ≡ public_part q → Maybe public_fits q →
+    ((r3 ≡ []) × (reader ≡ r3) × (read ≡ None))
+    ⊎ ((r3 ≡ [] → ⊥) × (key : ℕ × List ℕ) × (read ≡ Some key) × (reader ≡ r4) × Only public_encoding public_fits r3 key r4)
+    → (read ≡ q) × (reader ≡ [])
+public_read r3 r4 reader q read same fits (inl way) =
+    (way.2 ∙ sym (public_none q (sym same ∙ way.0)) , way.1 ∙ way.0)
+public_read r3 r4 reader q read same fits (inr way) =
+    let p = public_some q r3 fits same way.0 in
+    let only = way.4 p.0 [] p.2 p.3 in
+    (way.2 ∙ ap Some only.0 ∙ sym p.1 , way.3 ∙ only.1)
+
+-- What the reader of the public key found, when nothing else is known
+pub public_found : (r3 r4 reader : List ℕ) (read : Option (ℕ × List ℕ)) → reader ≡ [] →
+    ((r3 ≡ []) × (read ≡ None))
+    ⊎ ((key : ℕ × List ℕ) × (read ≡ Some key) × (reader ≡ r4) × public_fits key × (r3 ≡ public_encoding key ++ r4))
+    → (r3 ≡ public_part read) × Maybe public_fits read
+public_found r3 r4 reader read finished (inl way) =
+    (way.0 ∙ ap public_part (sym way.1) , subst (Maybe public_fits) (sym way.1) tt)
+public_found r3 r4 reader read finished (inr way) =
+    ( way.4 ∙ ap (λ r. public_encoding way.0 ++ r) (sym way.2 ∙ finished) ∙ append-nil (public_encoding way.0)
+      ∙ ap public_part (sym way.1)
+    , subst (Maybe public_fits) (sym way.1) way.3 )
+
+-- The fields of a PrivateKeyInfo that was read
+pub key_read : (content : List ℕ) (algorithm : AlgorithmIdentifierRef) (private_key : List ℕ)
+    (read : Option (ℕ × List ℕ)) (v : ℕ) (it : PrivateKeyInfoRef) → it.algorithm ≡ algorithm →
+    it.private_key ≡ private_key → it.public_key ≡ read → v ≡ version_of read → algorithm_whole_fits algorithm →
+    octets_fits private_key → Maybe public_fits read → length content < 2 ^ 32 →
+    content ≡ version_encoding v ++ (algorithm_encoding algorithm ++ (octets_encoding private_key ++ public_part read))
+    → key_fits it × (content ≡ key_content it)
+key_read content algorithm private_key read v it algorithm_is private_key_is public_key_is version_is
+    algorithm_fit private_key_fit public_fit small same =
+    let whole : content ≡ key_content it =
+      same
+      ∙ ap (λ x. version_encoding x ++ (algorithm_encoding algorithm ++ (octets_encoding private_key ++ public_part read)))
+          version_is
+      ∙ ap (λ a. version_encoding (version_of read) ++ (algorithm_encoding a ++ (octets_encoding private_key ++ public_part read)))
+          (sym algorithm_is)
+      ∙ ap (λ o. version_encoding (version_of read) ++ (algorithm_encoding it.algorithm ++ (octets_encoding o ++ public_part read)))
+          (sym private_key_is)
+      ∙ ap (λ q. version_encoding (version_of q) ++ (algorithm_encoding it.algorithm ++ (octets_encoding it.private_key ++ public_part q)))
+          (sym public_key_is) in
+    ( ( subst algorithm_whole_fits (sym algorithm_is) algorithm_fit
+      , subst octets_fits (sym private_key_is) private_key_fit
+      , subst (Maybe public_fits) (sym public_key_is) public_fit
+      , subst (λ bytes. length bytes < 2 ^ 32) whole small )
+    , whole )

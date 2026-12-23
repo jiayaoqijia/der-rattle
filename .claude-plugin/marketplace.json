@@ -4,12 +4,12 @@
     "name": "jiayaoqijia",
     "url": "https://github.com/jiayaoqijia"
   },
-  "description": "Use der-rattle, the proved DER reader and writer for Rattle after RustCrypto's der: each value has one encoding, and from_der reads exactly the encodings. For research only.",
+  "description": "Use der-rattle, the proved DER reader and writer for Rattle after RustCrypto's der, with spki and pkcs8: each value has one encoding, and from_der reads exactly the encodings. For research only.",
   "plugins": [
     {
       "name": "der-rattle",
       "source": "./",
-      "description": "Use der-rattle, the proved DER reader and writer for Rattle after RustCrypto's der: each value has one encoding, and from_der reads exactly the encodings. For research only."
+      "description": "Use der-rattle, the proved DER reader and writer for Rattle after RustCrypto's der, with spki and pkcs8: each value has one encoding, and from_der reads exactly the encodings. For research only."
     }
   ]
 }

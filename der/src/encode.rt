@@ -59,7 +59,8 @@ pub trait Encode {
         ensures ok { (it : _) → result ≡ Ok it → (it ≡ Self-Encode.encoding self.now) × (length it < 2 ^ 32) }
         ensures error { (error : _) → result ≡ Err error → 2 ^ 32 ≤ length (Self-Encode.encoding self.now) }
     {
-        let mut out = Vec::new();
+        let size = self.encoded_len()?;
+        let mut out = Vec::with_capacity(size.value() as usize);
         self.encode(&mut out)?;
         Ok(out)
     }

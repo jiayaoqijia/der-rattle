@@ -38,8 +38,23 @@ choose; `const-oid`'s copies are in [`licenses/const-oid`](licenses/const-oid). 
 The code is new. `tests/oracle` and `bench/rust` depend on both crates, and `cargo` downloads them. No copy of them is
 in this repository.
 
-## X.690
+## The Rust crates `spki` and `pkcs8`
+
+[`spki`](https://github.com/RustCrypto/formats/tree/master/spki) 0.8.1 and
+[`pkcs8`](https://github.com/RustCrypto/formats/tree/master/pkcs8) 0.11.0 are by the RustCrypto Developers, under the
+Apache License 2.0 or the MIT license, as you choose. Their copies are in [`licenses/spki`](licenses/spki) and
+[`licenses/pkcs8`](licenses/pkcs8). Neither crate has a NOTICE file.
+
+| Files | Follow |
+|:--|:--|
+| `spki/src/lib.rt` | The names and fields of `AlgorithmIdentifierRef` and `SubjectPublicKeyInfoRef` |
+| `pkcs8/src/lib.rt` | The names and fields of `PrivateKeyInfoRef`, and that its version follows from the public key |
+
+The code is new. `tests/oracle` and `bench/rust` depend on both crates, and `cargo` downloads them.
+
+## X.690, RFC 5280 and RFC 5958
 
 The definitions in `der/specs` follow ITU-T Recommendation X.690, "ASN.1 encoding rules: Specification of Basic
-Encoding Rules (BER), Canonical Encoding Rules (CER) and Distinguished Encoding Rules (DER)". Nothing is copied from
-it.
+Encoding Rules (BER), Canonical Encoding Rules (CER) and Distinguished Encoding Rules (DER)". Those in `spki/specs`
+follow the ASN.1 of AlgorithmIdentifier and SubjectPublicKeyInfo in RFC 5280, and those in `pkcs8/specs` that of
+OneAsymmetricKey in RFC 5958. Nothing is copied from them.

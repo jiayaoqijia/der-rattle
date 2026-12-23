@@ -1,0 +1,210 @@
+-- Copyright 2026 The der-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Writing and reading the fields of PrivateKeyInfo one after the other
+
+from RattleGenerated.Prelude use ThisTarget
+mod Key ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from RattleGenerated.Prelude use Bool, Err, None, Ok, Result, Some, false, true, ◌↔◌, inl, inr
+use Rattle.pkcs8.crate.needs as needs
+from Rattle.der.specs use Maybe
+from Rattle.pkcs8.specs use octets_encoding, public_encoding, public_fits, public_part, version_encoding, version_of
+from Rattle.pkcs8.specs.Lemmas use key_read, public_found, public_read, public_some, version_fit
+from Rattle.spki.specs use algorithm_encoding
+from native.List use length, length-append
+from std.List use List, [], append-nil, append_assoc, ◌++◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- A value that was written was appended, since it was short enough.
+appended : {A E : Type 0} (r : Result A E) (old new bytes : List ℕ) →
+    ((it : A) → r ≡ Ok it → (new ≡ old ++ bytes) × (length bytes < 2 ^ 32)) →
+    ((error : E) → r ≡ Err error → (new ≡ old) × (2 ^ 32 ≤ length bytes)) → length bytes < 2 ^ 32 →
+    new ≡ old ++ bytes
+appended (Ok it) old new bytes ok _ _ = (ok it refl).0
+appended (Err error) old new bytes _ failed small = absurd (omega only (small, (failed error refl).1))
+
+appended1 : {A E : Type 0} (r : Result A E) (old new bytes : List ℕ) →
+    ((it : A) → r ≡ Ok it → new ≡ old ++ bytes) →
+    ((error : E) → r ≡ Err error → (new ≡ old) × (2 ^ 32 ≤ length bytes)) → length bytes < 2 ^ 32 →
+    new ≡ old ++ bytes
+appended1 (Ok it) old new bytes ok _ _ = ok it refl
+appended1 (Err error) old new bytes _ failed small = absurd (omega only (small, (failed error refl).1))
+
+-- A reader that isn't finished has bytes left.
+left : (b : Bool) (r : List ℕ) → (b ≡ true) ↔ (r ≡ []) → b ≡ false → r ≡ [] → ⊥
+left b r finished off empty = absurd (cc (finished.1 empty, off))
+
+pub write_public-returns-clause-ok {𝓁} : needs.write_public-returns-clause-ok-goal {𝓁}
+write_public-returns-clause-ok known it is =
+    elim known.match-public_key.branch [
+        inl way ↦
+          way.encode_implicit.ensures.ok it (sym way.value-is ∙ is)
+          ∙ ap (λ q. known.args.out.old ++ public_part q) (sym way.in-Some.is)
+      | inr way ↦
+          way.end-out ∙ sym (append-nil known.args.out.old)
+          ∙ ap (λ q. known.args.out.old ++ public_part q) (sym way.in-None.is)
+    ]
+
+pub impl-EncodeValue-for-PrivateKeyInfoRef-a-encode_value-returns {𝓁} :
+    needs.impl-EncodeValue-for-PrivateKeyInfoRef-a-encode_value-returns-goal {𝓁}
+impl-EncodeValue-for-PrivateKeyInfoRef-a-encode_value-returns known =
+    let a = known.args.self.now in
+    let old = known.args.out.old in
+    let v = version_encoding (version_of a.public_key) in
+    let x = algorithm_encoding a.algorithm in
+    let y = octets_encoding a.private_key in
+    let z = public_part a.public_key in
+    let small : length (v ++ (x ++ (y ++ z))) < 2 ^ 32 = known.requires in
+    let size1 = length-append v (x ++ (y ++ z)) in
+    let size2 = length-append x (y ++ z) in
+    let size3 = length-append y z in
+    let same_version = known.version_of.ensures.value in
+    let v_size = ap (λ n. length (version_encoding n)) same_version in
+    let s1 = appended known.encode.result old known.borrow-encode.new (version_encoding known.version_of.result)
+      known.encode.ensures.ok known.encode.ensures.error (omega only (small, size1, size2, size3, v_size))
+      ∙ ap (λ n. old ++ version_encoding n) same_version in
+    let s2 = appended known.encode-2.result known.borrow-encode.new known.borrow-encode-2.new x
+      known.encode-2.ensures.ok known.encode-2.ensures.error (omega only (small, size1, size2, size3)) in
+    let s3 = appended known.encode-3.result known.borrow-encode-2.new known.borrow-encode-3.new y
+      known.encode-3.ensures.ok known.encode-3.ensures.error (omega only (small, size1, size2, size3)) in
+    let s4 = appended1 known.write_public.result known.borrow-encode-3.new known.args.out.new z
+      known.write_public.ensures.ok known.write_public.ensures.error (omega only (small, size1, size2, size3)) in
+    s4 ∙ ap (λ o. o ++ z) (s3 ∙ ap (λ o. o ++ y) (s2 ∙ ap (λ o. o ++ x) s1))
+    ∙ append_assoc ((old ++ v) ++ x) y z ∙ append_assoc (old ++ v) x (y ++ z) ∙ append_assoc old v (x ++ (y ++ z))
+
+pub impl-DecodeValue-a-for-PrivateKeyInfoRef-a-decode_value-returns-in_err-private_key {𝓁} :
+    needs.impl-DecodeValue-a-for-PrivateKeyInfoRef-a-decode_value-returns-in_err-private_key-goal {𝓁}
+impl-DecodeValue-a-for-PrivateKeyInfoRef-a-decode_value-returns-in_err-private_key known = record {
+  found = λ _ is. absurd (cc is);
+  missing = λ _ _ it fits same.
+    let tail = octets_encoding it.private_key ++ public_part it.public_key in
+    let start = known.new-reader.ensures.ok known.in_ok-reader.field-0 known.in_ok-reader.is ∙ same in
+    let r1 = (known.decode-version.ensures.only known.in_ok-version.field-0 known.in_ok-version.is
+      (version_of it.public_key) (algorithm_encoding it.algorithm ++ tail) (version_fit it fits) start).1 in
+    let r2 = (known.decode-algorithm.ensures.only known.in_ok-algorithm.field-0 known.in_ok-algorithm.is
+      it.algorithm tail fits.0 r1).1 in
+    (known.decode-private_key.ensures.missing known.in_err-private_key.field-0 known.in_err-private_key.is).1
+      it.private_key (public_part it.public_key) fits.1 r2
+}
+
+pub impl-DecodeValue-a-for-PrivateKeyInfoRef-a-decode_value-returns-in_err-decode_implicit {𝓁} :
+    needs.impl-DecodeValue-a-for-PrivateKeyInfoRef-a-decode_value-returns-in_err-decode_implicit-goal {𝓁}
+impl-DecodeValue-a-for-PrivateKeyInfoRef-a-decode_value-returns-in_err-decode_implicit known = record {
+  found = λ _ is. absurd (cc is);
+  missing = λ _ _ it fits same.
+    let tail = octets_encoding it.private_key ++ public_part it.public_key in
+    let start = known.new-reader.ensures.ok known.in_ok-reader.field-0 known.in_ok-reader.is ∙ same in
+    let r1 = (known.decode-version.ensures.only known.in_ok-version.field-0 known.in_ok-version.is
+      (version_of it.public_key) (algorithm_encoding it.algorithm ++ tail) (version_fit it fits) start).1 in
+    let r2 = (known.decode-algorithm.ensures.only known.in_ok-algorithm.field-0 known.in_ok-algorithm.is
+      it.algorithm tail fits.0 r1).1 in
+    let r3 = (known.decode-private_key.ensures.only known.in_ok-private_key.field-0 known.in_ok-private_key.is
+      it.private_key (public_part it.public_key) fits.1 r2).1 in
+    let full = left known.is_finished.result known.borrow-decode-3.new known.is_finished.ensures.value
+      known.if-is_finished.is in
+    let p = public_some it.public_key known.borrow-decode-3.new fits.2 r3 full in
+    (known.decode_implicit.ensures.missing known.in_err-decode_implicit.field-0 known.in_err-decode_implicit.is).1
+      p.0 [] p.2 p.3
+}
+
+pub impl-DecodeValue-a-for-PrivateKeyInfoRef-a-decode_value-returns-then-version-version_of {𝓁} :
+    needs.impl-DecodeValue-a-for-PrivateKeyInfoRef-a-decode_value-returns-then-version-version_of-goal {𝓁}
+impl-DecodeValue-a-for-PrivateKeyInfoRef-a-decode_value-returns-then-version-version_of known = record {
+  found = λ _ is. absurd (cc is);
+  missing = λ _ _ it fits same.
+    let q = it.public_key in
+    let r3 = known.borrow-decode-3.new in
+    let tail = octets_encoding it.private_key ++ public_part q in
+    let start = known.new-reader.ensures.ok known.in_ok-reader.field-0 known.in_ok-reader.is ∙ same in
+    let o1 = known.decode-version.ensures.only known.in_ok-version.field-0 known.in_ok-version.is
+      (version_of q) (algorithm_encoding it.algorithm ++ tail) (version_fit it fits) start in
+    let r2 = (known.decode-algorithm.ensures.only known.in_ok-algorithm.field-0 known.in_ok-algorithm.is
+      it.algorithm tail fits.0 o1.1).1 in
+    let o3 = (known.decode-private_key.ensures.only known.in_ok-private_key.field-0 known.in_ok-private_key.is
+      it.private_key (public_part q) fits.1 r2).1 in
+    let pr : (known.if-is_finished.public_key ≡ q) × (known.if-is_finished.reader ≡ []) =
+      elim known.if-is_finished.branch [
+          inl way ↦
+            public_read r3 r3 known.if-is_finished.reader q known.if-is_finished.public_key o3 fits.2
+              (inl (known.is_finished.ensures.value.0 way.if-is_finished.is, way.reader-is, way.public_key-is))
+        | inr way ↦
+            public_read r3 way.borrow-decode_implicit.new known.if-is_finished.reader q known.if-is_finished.public_key
+              o3 fits.2
+              (inr ( left known.is_finished.result r3 known.is_finished.ensures.value way.if-is_finished.is
+                   , way.in-Some.field-0, way.public_key-is, way.reader-is
+                   , way.decode_implicit.ensures.only way.in-Some.field-0
+                       (cc (way.in_ok-decode_implicit.is, way.in-Some.is)) ))
+      ] in
+    known.if-version-version_of.is (o1.0 ∙ sym (known.version_of.ensures.value ∙ ap version_of pr.0))
+}
+
+pub impl-DecodeValue-a-for-PrivateKeyInfoRef-a-decode_value-returns-in_err-finish {𝓁} :
+    needs.impl-DecodeValue-a-for-PrivateKeyInfoRef-a-decode_value-returns-in_err-finish-goal {𝓁}
+impl-DecodeValue-a-for-PrivateKeyInfoRef-a-decode_value-returns-in_err-finish known = record {
+  found = λ _ is. absurd (cc is);
+  missing = λ _ _ it fits same.
+    let q = it.public_key in
+    let r3 = known.borrow-decode-3.new in
+    let tail = octets_encoding it.private_key ++ public_part q in
+    let start = known.new-reader.ensures.ok known.in_ok-reader.field-0 known.in_ok-reader.is ∙ same in
+    let o1 = known.decode-version.ensures.only known.in_ok-version.field-0 known.in_ok-version.is
+      (version_of q) (algorithm_encoding it.algorithm ++ tail) (version_fit it fits) start in
+    let r2 = (known.decode-algorithm.ensures.only known.in_ok-algorithm.field-0 known.in_ok-algorithm.is
+      it.algorithm tail fits.0 o1.1).1 in
+    let o3 = (known.decode-private_key.ensures.only known.in_ok-private_key.field-0 known.in_ok-private_key.is
+      it.private_key (public_part q) fits.1 r2).1 in
+    let pr : (known.if-is_finished.public_key ≡ q) × (known.if-is_finished.reader ≡ []) =
+      elim known.if-is_finished.branch [
+          inl way ↦
+            public_read r3 r3 known.if-is_finished.reader q known.if-is_finished.public_key o3 fits.2
+              (inl (known.is_finished.ensures.value.0 way.if-is_finished.is, way.reader-is, way.public_key-is))
+        | inr way ↦
+            public_read r3 way.borrow-decode_implicit.new known.if-is_finished.reader q known.if-is_finished.public_key
+              o3 fits.2
+              (inr ( left known.is_finished.result r3 known.is_finished.ensures.value way.if-is_finished.is
+                   , way.in-Some.field-0, way.public_key-is, way.reader-is
+                   , way.decode_implicit.ensures.only way.in-Some.field-0
+                       (cc (way.in_ok-decode_implicit.is, way.in-Some.is)) ))
+      ] in
+    known.finish.ensures.error known.in_err-finish.field-0 known.in_err-finish.is pr.1
+}
+
+pub impl-DecodeValue-a-for-PrivateKeyInfoRef-a-decode_value-returns {𝓁} : needs.impl-DecodeValue-a-for-PrivateKeyInfoRef-a-decode_value-returns-goal {𝓁}
+impl-DecodeValue-a-for-PrivateKeyInfoRef-a-decode_value-returns known = record {
+  missing = λ _ is. absurd (cc is);
+  found = λ it is.
+    let alg = known.in_ok-algorithm.field-0 in
+    let pk = known.in_ok-private_key.field-0 in
+    let read = known.if-is_finished.public_key in
+    let reader = known.if-is_finished.reader in
+    let v = known.in_ok-version.field-0 in
+    let r3 = known.borrow-decode-3.new in
+    let f1 = known.decode-version.ensures.found v known.in_ok-version.is in
+    let f2 = known.decode-algorithm.ensures.found alg known.in_ok-algorithm.is in
+    let f3 = known.decode-private_key.ensures.found pk known.in_ok-private_key.is in
+    let finished = known.finish.ensures.ok known.in_ok-finish.field-0 known.in_ok-finish.is in
+    let pf : (r3 ≡ public_part read) × Maybe public_fits read =
+      elim known.if-is_finished.branch [
+          inl way ↦
+            public_found r3 r3 reader read finished
+              (inl (known.is_finished.ensures.value.0 way.if-is_finished.is, way.public_key-is))
+        | inr way ↦
+            let key = way.in-Some.field-0 in
+            let rd = way.decode_implicit.ensures.found key (cc (way.in_ok-decode_implicit.is, way.in-Some.is)) in
+            public_found r3 way.borrow-decode_implicit.new reader read finished
+              (inr (key, way.public_key-is, way.reader-is, rd.0, rd.1))
+      ] in
+    let r0_is : known.args.content.now ≡ known.in_ok-reader.field-0 =
+      sym (known.new-reader.ensures.ok known.in_ok-reader.field-0 known.in_ok-reader.is) in
+    let small : length known.args.content.now < 2 ^ 32 = omega only (known.if-len.is, known.len.ensures.value) in
+    let version_is : v ≡ version_of read = known.if-version-version_of.is ∙ known.version_of.ensures.value in
+    let algorithm_is : it.algorithm ≡ alg = cc is in
+    let private_key_is : it.private_key ≡ pk = cc is in
+    let public_key_is : it.public_key ≡ read = cc is in
+    key_read known.args.content.now alg pk read v it algorithm_is private_key_is public_key_is version_is f2.0 f3.0
+      pf.1 small
+      (r0_is ∙ f1.1 ∙ ap (λ r. version_encoding v ++ r)
+        (f2.1 ∙ ap (λ r. algorithm_encoding alg ++ r) (f3.1 ∙ ap (λ r. octets_encoding pk ++ r) pf.0)))
+}
