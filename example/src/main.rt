@@ -1,0 +1,178 @@
+// Copyright 2026 The der-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! A SubjectPublicKeyInfo written by hand: an EC key on P-256 and an RSA key, written, read back, and some
+//! encodings that DER refuses.
+
+#![targets("x86_64-linux")]
+
+use der::{
+    AnyRef, BitStringRef, Decode, Encode, ErrorKind, ObjectIdentifier, Result, SequenceRef, SetOfVec, SliceReader,
+    Tag, UintRef, Utf8StringRef,
+};
+
+/// AlgorithmIdentifier ::= SEQUENCE { algorithm OBJECT IDENTIFIER, parameters ANY OPTIONAL }
+#[derive(Clone, Drop)]
+pub struct AlgorithmIdentifier<'a> {
+    pub oid: ObjectIdentifier,
+    pub parameters: Option<AnyRef<'a>>,
+}
+
+/// SubjectPublicKeyInfo ::= SEQUENCE { algorithm AlgorithmIdentifier, subjectPublicKey BIT STRING }
+#[derive(Clone, Drop)]
+pub struct SubjectPublicKeyInfo<'a> {
+    pub algorithm: AlgorithmIdentifier<'a>,
+    pub subject_public_key: BitStringRef<'a>,
+}
+
+/// Reads an AlgorithmIdentifier, the fields one after the other.
+pub fn read_algorithm<'a>(reader: &mut SliceReader<'a>) -> Result<AlgorithmIdentifier<'a>> {
+    let sequence = SequenceRef::decode(reader)?;
+    let mut fields = sequence.reader()?;
+    let oid = ObjectIdentifier::decode(&mut fields)?;
+    let parameters = if fields.is_finished() { None } else { Some(AnyRef::decode(&mut fields)?) };
+    fields.finish()?;
+    Ok(AlgorithmIdentifier { oid, parameters })
+}
+
+impl<'a> SubjectPublicKeyInfo<'a> {
+    /// Reads the whole input as a SubjectPublicKeyInfo.
+    pub fn from_der(bytes: &'a [u8]) -> Result<SubjectPublicKeyInfo<'a>> {
+        let mut reader = SliceReader::new(bytes)?;
+        let sequence = SequenceRef::decode(&mut reader)?;
+        reader.finish()?;
+        let mut fields = sequence.reader()?;
+        let algorithm = read_algorithm(&mut fields)?;
+        let subject_public_key = BitStringRef::decode(&mut fields)?;
+        fields.finish()?;
+        Ok(SubjectPublicKeyInfo { algorithm, subject_public_key })
+    }
+
+    /// The DER encoding
+    pub fn to_der(&self) -> Result<Vec<u8>> {
+        let mut algorithm: Vec<u8> = Vec::new();
+        self.algorithm.oid.encode(&mut algorithm)?;
+        match &self.algorithm.parameters {
+            Some(parameters) => parameters.encode(&mut algorithm)?,
+            None => {}
+        }
+        let mut content: Vec<u8> = Vec::new();
+        SequenceRef::new(&algorithm)?.encode(&mut content)?;
+        self.subject_public_key.encode(&mut content)?;
+        SequenceRef::new(&content)?.to_der()
+    }
+}
+
+/// Prints bytes as digits.
+#[unconfined]
+fn show(name: &str, bytes: &[u8]) {
+    print!("{}: ", name);
+    for byte in bytes {
+        print!("{:02x}", *byte);
+    }
+    println!();
+}
+
+/// Prints the arcs of an OID.
+#[unconfined]
+fn show_oid(name: &str, oid: &ObjectIdentifier) {
+    print!("{}: ", name);
+    let arcs = oid.arcs();
+    let mut i = 0;
+    while i < arcs.len() {
+        if i > 0 {
+            print!(".");
+        }
+        print!("{}", arcs[i]);
+        i += 1;
+    }
+    println!();
+}
+
+/// The kind of error, as a word
+#[unconfined]
+fn kind<T: Drop>(result: Result<T>) -> &'static str {
+    match result {
+        Ok(_) => "ok",
+        Err(error) => match error.kind() {
+            ErrorKind::Noncanonical { .. } => "noncanonical",
+            ErrorKind::Length { .. } => "length",
+            ErrorKind::TrailingData { .. } => "trailing data",
+            ErrorKind::SetOrdering => "set ordering",
+            ErrorKind::TagUnexpected { .. } => "tag unexpected",
+            ErrorKind::Value { .. } => "value",
+            ErrorKind::Incomplete { .. } => "incomplete",
+            _ => "other",
+        },
+    }
+}
+
+// The generator of P-256, a point that is a valid public key
+const POINT: [u8; 65] = [
+    0x04, 0x6b, 0x17, 0xd1, 0xf2, 0xe1, 0x2c, 0x42, 0x47, 0xf8, 0xbc, 0xe6, 0xe5, 0x63, 0xa4, 0x40, 0xf2, 0x77, 0x03,
+    0x7d, 0x81, 0x2d, 0xeb, 0x33, 0xa0, 0xf4, 0xa1, 0x39, 0x45, 0xd8, 0x98, 0xc2, 0x96, 0x4f, 0xe3, 0x42, 0xe2, 0xfe,
+    0x1a, 0x7f, 0x9b, 0x8e, 0xe7, 0xeb, 0x4a, 0x7c, 0x0f, 0x9e, 0x16, 0x2b, 0xce, 0x33, 0x57, 0x6b, 0x31, 0x5e, 0xce,
+    0xcb, 0xb6, 0x40, 0x68, 0x37, 0xbf, 0x51, 0xf5,
+];
+
+// A modulus of 128 bits, for the example only
+const MODULUS: [u8; 17] =
+    [0x00, 0xc5, 0x3f, 0x2a, 0x91, 0x07, 0x6e, 0xd4, 0x18, 0x5b, 0xa3, 0x7c, 0x0e, 0x92, 0x4d, 0x61, 0x2f];
+
+#[unconfined]
+fn main() {
+    // An EC key: the parameters name the curve.
+    let curve = ObjectIdentifier::new("1.2.840.10045.3.1.7").unwrap();
+    let curve_der = curve.to_der().unwrap();
+    let mut reader = SliceReader::new(&curve_der).unwrap();
+    let named_curve = AnyRef::decode(&mut reader).unwrap();
+    let ec = SubjectPublicKeyInfo {
+        algorithm: AlgorithmIdentifier {
+            oid: ObjectIdentifier::new("1.2.840.10045.2.1").unwrap(),
+            parameters: Some(named_curve),
+        },
+        subject_public_key: BitStringRef::from_bytes(&POINT).unwrap(),
+    };
+    let ec_der = ec.to_der().unwrap();
+    show("EC key", &ec_der);
+    let back = SubjectPublicKeyInfo::from_der(&ec_der).unwrap();
+    show_oid("algorithm", &back.algorithm.oid);
+    println!("read back the same key: {}", back.subject_public_key.raw_bytes() == &POINT[..]);
+
+    // An RSA key: RSAPublicKey ::= SEQUENCE { modulus INTEGER, publicExponent INTEGER } in the BIT STRING, and NULL
+    // parameters.
+    let mut rsa_key: Vec<u8> = Vec::new();
+    UintRef::new(&MODULUS).unwrap().encode(&mut rsa_key).unwrap();
+    UintRef::new(&[0x01, 0x00, 0x01]).unwrap().encode(&mut rsa_key).unwrap();
+    let rsa_public_key = SequenceRef::new(&rsa_key).unwrap().to_der().unwrap();
+    let rsa = SubjectPublicKeyInfo {
+        algorithm: AlgorithmIdentifier {
+            oid: ObjectIdentifier::new("1.2.840.113549.1.1.1").unwrap(),
+            parameters: Some(AnyRef::new(Tag::Null, &[]).unwrap()),
+        },
+        subject_public_key: BitStringRef::from_bytes(&rsa_public_key).unwrap(),
+    };
+    let rsa_der = rsa.to_der().unwrap();
+    show("RSA key", &rsa_der);
+    let back = SubjectPublicKeyInfo::from_der(&rsa_der).unwrap();
+    println!("NULL parameters: {}", back.algorithm.parameters.unwrap().is_null());
+
+    // As in the README
+    let bytes = 65537u32.to_der().unwrap();                     // 02 03 01 00 01
+    let number = u32::from_der(&bytes).unwrap();                // 65537
+    let text = Utf8StringRef::new("héllo".as_bytes()).unwrap();
+    let text_der = text.to_der().unwrap();
+    let again = Utf8StringRef::from_der(&text_der).unwrap();
+    println!("the README's values come back: {}", number == 65537 && again.as_str() == "héllo");
+    assert!(u32::from_der(&[0x02, 0x02, 0x00, 0x01]).is_err()); // a 0 in front that isn't needed
+    assert!(bool::from_der(&[0x01, 0x01, 0x01]).is_err());      // TRUE is FF in DER
+
+    // What DER refuses
+    println!("a padded INTEGER: {}", kind(u32::from_der(&[0x02, 0x02, 0x00, 0x01])));
+    println!("a BOOLEAN of 1: {}", kind(bool::from_der(&[0x01, 0x01, 0x01])));
+    println!("a long length where a short one does: {}", kind(u8::from_der(&[0x02, 0x81, 0x01, 0x05])));
+    println!("a byte after the end: {}", kind(u8::from_der(&[0x02, 0x01, 0x05, 0x00])));
+    println!("a SET OF out of order: {}", kind(SetOfVec::<u8>::from_der(&[0x31, 0x06, 0x02, 0x01, 0x07, 0x02, 0x01, 0x05])));
+    let cut = if ec_der.len() > 0 { ec_der.len() - 1 } else { 0 };
+    println!("a key with a byte cut off: {}", kind(SubjectPublicKeyInfo::from_der(&ec_der[..cut])));
+}
