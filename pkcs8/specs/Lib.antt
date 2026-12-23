@@ -1,0 +1,69 @@
+-- Copyright 2026 The der-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- PrivateKeyInfo of PKCS #8, as OneAsymmetricKey of RFC 5958:
+--
+--   OneAsymmetricKey ::= SEQUENCE {
+--     version                   INTEGER { v1(0), v2(1) },
+--     privateKeyAlgorithm       AlgorithmIdentifier,
+--     privateKey                OCTET STRING,
+--     attributes            [0] IMPLICIT Attributes OPTIONAL,
+--     publicKey             [1] IMPLICIT BIT STRING OPTIONAL }
+--
+-- The version is 1 exactly when there is a public key, so a value has one encoding. Attributes aren't read.
+
+pub mod Lemmas
+
+from Prim.Native.Nat use ℕ, ◌<◌, ◌^◌
+from RattleGenerated.Prelude use None, Option, Some
+from Rattle.der.specs use
+    Fixed_fits, Maybe, Small, any_fits, bit_string_content, bit_string_fits, bytes_content, constructed, context_tag,
+    fixed_encoding, implicit_encoding, optional_encoding, tlv, unsigned
+from Rattle.der.types use BitString, Integer, OctetString, Sequence, Tag
+from Rattle.spki.specs use algorithm_encoding, algorithm_whole_fits
+from Rattle.pkcs8.types use PrivateKeyInfoRef
+from native.List use length
+from std.List use List, ◌++◌
+
+abbrev pub version_of : Option (ℕ × List ℕ) → ℕ
+version_of None = 0
+version_of (Some _) = 1
+
+abbrev pub version_encoding : ℕ → List ℕ
+version_encoding = fixed_encoding Integer unsigned
+
+abbrev pub version_fits : ℕ → Type 0
+version_fits = Fixed_fits Integer unsigned (λ it. it < 2 ^ 8)
+
+abbrev pub octets_encoding : List ℕ → List ℕ
+octets_encoding = fixed_encoding OctetString bytes_content
+
+abbrev pub octets_fits : List ℕ → Type 0
+octets_fits = Fixed_fits OctetString bytes_content any_fits
+
+abbrev pub public_tag : Tag
+public_tag = context_tag (constructed BitString) 1
+
+abbrev pub public_encoding : ℕ × List ℕ → List ℕ
+public_encoding = implicit_encoding 1 BitString bit_string_content
+
+abbrev pub public_fits : ℕ × List ℕ → Type 0
+public_fits = Fixed_fits public_tag bit_string_content bit_string_fits
+
+abbrev pub public_part : Option (ℕ × List ℕ) → List ℕ
+public_part = optional_encoding public_encoding
+
+abbrev pub key_content : PrivateKeyInfoRef → List ℕ
+key_content k =
+    version_encoding (version_of k.public_key)
+    ++ (algorithm_encoding k.algorithm ++ (octets_encoding k.private_key ++ optional_encoding public_encoding k.public_key))
+
+abbrev pub key_fits : PrivateKeyInfoRef → Type 0
+key_fits k =
+    algorithm_whole_fits k.algorithm × octets_fits k.private_key × Maybe public_fits k.public_key × Small (key_content k)
+
+abbrev pub key_encoding : PrivateKeyInfoRef → List ℕ
+key_encoding = fixed_encoding Sequence key_content
+
+abbrev pub key_whole_fits : PrivateKeyInfoRef → Type 0
+key_whole_fits = Fixed_fits Sequence key_content key_fits

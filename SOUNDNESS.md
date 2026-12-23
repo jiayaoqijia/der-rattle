@@ -42,11 +42,10 @@ A program of yours that uses the library needs its own build, and gets its own p
 
 | Question | What there is instead |
 |:--|:--|
-| **Which kind of error comes back?** | **Only tested.** The proofs say when there is an error and that no value fits then, not which `ErrorKind`. In the tests it differs from the crate's in 86 of 34,229 refusals |
+| **Which kind of error comes back?** | **Only tested.** The proofs say when there is an error and that no value fits then, not which `ErrorKind`. In the tests it differs from the crate's in 129 of 39,530 refusals |
 | **Does `ObjectIdentifier::new` give the text's arcs, and `from_date_time` that date?** | **Only tested**, by the unit tests and the oracle. The proofs say that the result is valid |
-| **Is the example's `SubjectPublicKeyInfo` right?** | **Only tested.** Its two functions are written by hand from proved parts, and have no contract |
-| Do the definitions say what X.690 says? | Read them; about 300 lines. The oracle's 84,000 cases agree with the Rust crate |
-| Does it behave as the Rust crate does? | 84,000 cases: 49,771 values read and written alike, 34,229 inputs refused. Every input that isn't DER is refused |
+| Do the definitions say what X.690, RFC 5280 and RFC 5958 say? | Read them; about 380 lines. The oracle's 96,000 cases agree with the Rust crates |
+| Does it behave as the Rust crates do? | 96,000 cases: 56,470 values read and written alike, 39,530 inputs refused. Every input that isn't DER is refused |
 | Is memory bounded by the input? | **Written so.** No function calls itself, and a reader allocates at most the length of its input. Not a claim of the proofs |
 | Does a call take the same time for every input? | **Not tried.** DER is for public data |
 | Is it fast? | [Benchmarks](README.md#benchmarks), and nothing is proved |
@@ -54,7 +53,8 @@ A program of yours that uses the library needs its own build, and gets its own p
 
 ## What the proofs rest on
 
-- **The definitions**, about 300 lines in [`der/specs`](der/specs).
+- **The definitions**, about 300 lines in [`der/specs`](der/specs), and about 80 in [`spki/specs`](spki/specs) and
+  [`pkcs8/specs`](pkcs8/specs).
 - **The contracts.** A proof shows that the code does what they say, not that they say what you want.
 - **AnTT**, which checks the proofs. It is new.
 - **Rattle's front end**, which turns the source into the form that the proofs are about. It isn't proved correct, and

@@ -7,14 +7,14 @@
 <p align="center">
   <strong>Strict DER, reading and writing, with each value proved to have one encoding</strong>
   <br />
-  The Rust crate <a href="https://github.com/RustCrypto/formats/tree/master/der"><code>der</code></a>, rewritten in <a href="https://github.com/anthropics/rattle">Rattle</a>
+  The Rust crates <a href="https://github.com/RustCrypto/formats/tree/master/der"><code>der</code></a>, <a href="https://github.com/RustCrypto/formats/tree/master/spki"><code>spki</code></a> and <a href="https://github.com/RustCrypto/formats/tree/master/pkcs8"><code>pkcs8</code></a>, rewritten in <a href="https://github.com/anthropics/rattle">Rattle</a>
 </p>
 
 <p align="center">
   <a href="#formal-verification"><img src="https://img.shields.io/badge/proofs-machine--checked-brightgreen" alt="proofs: machine-checked" /></a>
   <img src="https://img.shields.io/badge/unsafe-none-brightgreen" alt="unsafe: none" />
   <img src="https://img.shields.io/badge/axioms-none-brightgreen" alt="axioms: none" />
-  <a href="#tests"><img src="https://img.shields.io/badge/tested%20against%20der%200.8.3-84%2C000%20cases-blue" alt="tested against der 0.8.3: 84,000 cases" /></a>
+  <a href="#tests"><img src="https://img.shields.io/badge/tested%20against%20der%200.8.3-96%2C000%20cases-blue" alt="tested against der 0.8.3: 96,000 cases" /></a>
   <a href="#security"><img src="https://img.shields.io/badge/status-research%2C%20unaudited-orange" alt="status: research, unaudited" /></a>
 </p>
 
@@ -52,25 +52,26 @@
 > encoding, and each input stands for at most one value. This holds for BOOLEAN, INTEGER (`u8` to `u128`, `UintRef`,
 > `IntRef`), BIT STRING, OCTET STRING, NULL, OBJECT IDENTIFIER, UTF8String, PrintableString, IA5String, UTCTime,
 > GeneralizedTime, `AnyRef`, SEQUENCE, SEQUENCE OF, SET OF, OPTIONAL, and EXPLICIT and IMPLICIT context-specific
-> fields. Nothing panics, and every loop ends.
+> fields; and, as packages on top of them, `AlgorithmIdentifierRef` and `SubjectPublicKeyInfoRef` of `spki` and
+> `PrivateKeyInfoRef` of `pkcs8`. Nothing panics, and every loop ends.
 > **Only tested:** which kind of error comes back. The proofs say that the input is refused; the kind may differ
-> from the crate's, and does in 86 of 34,229 refusals in the tests. Also only tested: the example's `SubjectPublicKeyInfo`, written by hand
-> with the proved parts, whose own two functions have no contract; that `ObjectIdentifier::new` and the times'
-> `from_date_time` give the value that was asked for, where the proofs say only that it is valid; and that nothing
-> recurses on the input or allocates more than its length, which holds by how the code is written.
+> from the crate's, and does in 129 of 39,530 refusals in the tests. Also only tested: that `ObjectIdentifier::new`
+> and the times' `from_date_time` give the value that was asked for, where the proofs say only that it is valid; and
+> that nothing recurses on the input or allocates more than its length, which holds by how the code is written.
 > **Missing:** the derive macros, `SetOf` on the stack, the signed Rust integers `i8` to `i128`, the remaining string
-> types, `Real`, `PemReader` and the `pem` feature, and an encoder that writes into a fixed buffer. The
-> [whole list](#what-is-missing) is below.
+> types, `Real`, PEM (which [pem-rattle](https://github.com/jiayaoqijia/pem-rattle) reads), an encoder that writes into
+> a fixed buffer, the traits and owned types of `spki` and `pkcs8`, encrypted PKCS #8 keys, and attributes in a
+> `PrivateKeyInfo`. The [whole list](#what-is-missing) is below.
 > **Limits:** lengths of 32 bits, as in the crate; object identifiers of at most 39 bytes, as in `const-oid`.
 > **Timing:** DER is for public data, and nothing here tries to hide it. That a call takes the same time for every
 > input is neither proved nor measured.
-> **Speed:** faster than the crate in all nine operations measured, by 1.2 to 2.3 times.
+> **Speed:** faster than the crates in all thirteen operations measured, by 1.1 to 2.8 times.
 
 DER is the strict form of ASN.1's Basic Encoding Rules. X.509 certificates, PKCS #8 and SEC1 private keys, PKCS #1 RSA
 keys, CMS signatures and the OCSP protocol are written in it, and every program that checks a certificate reads it.
 The crate `der` of RustCrypto is what `x509-cert`, `pkcs8`, `spki`, `sec1` and `rsa` read and write it with. Here each
 type of the crate's main use comes with a proof that what it reads and what it writes are one and the same, byte for
-byte.
+byte, and so do the public keys of `spki` and the private keys of `pkcs8`, built on it.
 
 ```rust
 use der::{Decode, Encode, Utf8StringRef};
@@ -92,11 +93,12 @@ assert!(bool::from_der(&[0x01, 0x01, 0x01]).is_err());      // TRUE is FF in DER
 | `from_der` gives an error only if the input is the encoding of no value | **Proved** |
 | No two values of a type have the same encoding | **Proved** |
 | Nothing panics, every call ends, and nothing reads or writes memory that it shouldn't | **Proved** |
-| The kind of each error is the one that the crate gives | **Tested**; it differs in 86 of 34,229 refusals |
-| It reads and writes what the Rust crate does, for every DER input | **Tested**, in 84,000 cases |
-| It is faster than the Rust crate, by 1.2 to 2.3 times | **Measured**, on one busy machine |
+| The kind of each error is the one that the crate gives | **Tested**; it differs in 129 of 39,530 refusals |
+| It reads and writes what the Rust crates do, for every DER input | **Tested**, in 96,000 cases |
+| It is faster than the Rust crates, by 1.1 to 2.8 times | **Measured**, on one busy machine |
 
-The Rust crate is widely used. On 23 December 2026, crates.io counted 699 million downloads of it.
+The Rust crates are widely used. On 23 December 2026, crates.io counted 699 million downloads of `der`, 634 million
+of `spki` and 597 million of `pkcs8`.
 
 ## Features
 
@@ -113,6 +115,9 @@ The Rust crate is widely used. On 23 December 2026, crates.io counted 699 millio
   writers, and `Header::peek` to look at a tag and a length before reading.
 - **The crate's interface:** `Decode::from_der`, `Encode::to_der`, `encode`, `encoded_len`, `SliceReader`, `Header`,
   `Tag`, `Length`, `ErrorKind`, and the order in which the crate finds errors, as far as the tests show.
+- **Keys.** The package `spki` has `AlgorithmIdentifierRef` and `SubjectPublicKeyInfoRef` of RFC 5280, and `pkcs8`
+  has `PrivateKeyInfoRef`, the OneAsymmetricKey of RFC 5958 with an optional public key. Both have the same proved
+  promise as every type of `der`.
 - **No recursion on the input.** A SEQUENCE OF holds values of one type, so the depth of what is read is that of the
   types in the program, not that of the input.
 
@@ -140,7 +145,7 @@ bazel build //...
 bazel test //der:der_test
 bazel run //example
 
-# Write what the Rust crate gives for 84,000 values and damaged encodings. This needs only Rust.
+# Write what the Rust crates give for 96,000 values and damaged encodings. This needs only Rust.
 (cd tests/oracle && cargo run --release -q -- ../../build/vectors/vectors.txt 2000)
 
 # Compare the proved program with it
@@ -172,6 +177,8 @@ rattle_binary(
     deps = [
         "@rattle//library/std",
         "@der_rattle//der",
+        "@der_rattle//spki",   # if you need SubjectPublicKeyInfo
+        "@der_rattle//pkcs8",  # if you need PrivateKeyInfo
     ],
     o3 = True,
 )
@@ -201,6 +208,12 @@ all_of encoding items = the encodings, one after the other
 Vec<T>          = tlv SEQUENCE (all_of encoding items)
 SetOfVec<T>     = tlv SET (all_of encoding items), and sorted (map encoding items)
 explicit n e x  = tlv [n] constructed (e x)          implicit n x = tlv [n] (content x), as constructed as x's tag
+
+algorithm a     = tlv SEQUENCE (oid a.oid ++ optional any a.parameters)                      -- spki/specs
+spki s          = tlv SEQUENCE (algorithm s.algorithm ++ bit_string s.subject_public_key)
+private_key k   = tlv SEQUENCE (integer (version k) ++ algorithm k.algorithm ++ octets k.private_key
+                                ++ optional (implicit 1 bit_string) k.public_key)            -- pkcs8/specs
+version k       = 1 if k has a public key, else 0
 ```
 
 Each type says which values it has (`fits`) and what bytes each has (`encoding`). The contracts are those of the traits
@@ -276,6 +289,8 @@ flowchart LR
 | `decode_optional`, `decode_explicit`, `decode_implicit` and their writers | `None` exactly when the next tag isn't the field's; otherwise as above |
 | `Header::peek` | The tag and the length that begin the input, when its whole content follows, and they are the only ones |
 | `SliceReader` | Its bytes are what is left; `finish` is an error exactly when some are |
+| `AlgorithmIdentifierRef`, `SubjectPublicKeyInfoRef` of `spki` | As every type: found, only and missing, for RFC 5280's definition. The parameters are `None` exactly when nothing follows the OID |
+| `PrivateKeyInfoRef` of `pkcs8` | The same for RFC 5958's OneAsymmetricKey without attributes. Version 1 is read and written exactly when there is a public key |
 
 Nothing panics, and every call ends. No function here calls itself, and what a reader allocates is at most the
 length of its input; that holds by how the code is written, and isn't a claim of the proofs.
@@ -286,9 +301,10 @@ length of its input; that holds by how the code is written, and isn't a claim of
 > Formal verification is never absolute. It moves the trust from the code to a smaller set of things.
 
 - **The definition and the contracts.** A proof shows that the code does what they say, not that they say what you
-  want. They are the part to review: the definitions in [`der/specs`](der/specs), about 300 lines, and the traits in
+  want. They are the part to review: the definitions in [`der/specs`](der/specs), about 300 lines, those in
+  [`spki/specs`](spki/specs/Lib.antt) and [`pkcs8/specs`](pkcs8/specs/Lib.antt), about 80, and the traits in
   [`der/src/encode.rt`](der/src/encode.rt) and [`der/src/decode.rt`](der/src/decode.rt). If a definition said
-  something that X.690 doesn't, the proofs would hold and the encoding would be wrong. The oracle's 84,000 cases are
+  something that X.690 doesn't, the proofs would hold and the encoding would be wrong. The oracle's 96,000 cases are
   what speak for them.
 - **Rattle.** The proof is as good as AnTT's checker, the front end that reads the source, the contracts of the
   standard library, and the model of the processor and of Linux. Rattle's [threat model](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md)
@@ -308,6 +324,8 @@ Lines, without comments and blank ones:
 | Part | Code | Contracts and specification | Proofs |
 |:--|--:|--:|--:|
 | `der` | 2,810 | 945 | 2,155 |
+| `spki` | 105 | 62 | 260 |
+| `pkcs8` | 104 | 69 | 303 |
 
 The hardest part was the promise that each input stands for at most one value. For one value that comes down to the
 tag and the length: no valid tag's identifier begins another's, and no length's bytes begin another's. For a SEQUENCE
@@ -315,6 +333,10 @@ OF it is the lemma `Forced` from alloy-rlp-rattle: while the items are read, eve
 begins with the items read so far. For a SET OF it adds that a list that is sorted stays so when one is pushed, and that
 an item out of order means that no sorted list has those encodings. The rest are lemmas about numbers in base 256 and
 base 128, and that a number's shortest bytes have no zero in front.
+
+`spki` and `pkcs8` came to little more: a lemma that no two values have the same content, built from those of `der`,
+and answers that follow the reader through the fields one after the other. In a PKCS #8 key the version and the public
+key are apart, so the proof carries what the version was read as to where the public key is found.
 
 ## Design
 
@@ -343,6 +365,11 @@ invariant, so writing it needs no check.
 **A SET OF is checked as it is read.** Each item's encoding is compared with the one before, byte by byte. An item out
 of order is an error, `SetOrdering`.
 
+**A struct is its fields, one after the other.** `AlgorithmIdentifierRef`, `SubjectPublicKeyInfoRef` and
+`PrivateKeyInfoRef` implement `EncodeValue` and `DecodeValue` like any type: the content is the fields' encodings in
+order, and `decode_value` reads them from a `SliceReader` over the content, then calls `finish`. A struct of your own
+does the same, and its proof follows the reader from field to field with the clauses found, only and missing of each.
+
 **Values that borrow.** `UintRef`, `OctetStringRef`, `AnyRef`, the strings and `SequenceRef` are slices of the input,
 as in the crate. Only `Vec<T>`, `SetOfVec<T>` and `ObjectIdentifier` own their bytes.
 
@@ -359,17 +386,25 @@ as in the crate. Only `Vec<T>`, `SetOfVec<T>` and `ObjectIdentifier` own their b
 | Constructed | `SequenceRef`, `Vec<T>`, `SetOfVec<T>`, `Option<T>`, `decode_items`, `encode_items`, `items_len`, `decode_set_items`, `bytes_le` |
 | Fields | `decode_optional`, `decode_explicit`, `encode_explicit`, `explicit_len`, `decode_implicit`, `encode_implicit`, `implicit_len`, `context_tag` |
 | Errors | `Error`, `ErrorKind` with the crate's kinds, `Result` |
+| `spki` | `AlgorithmIdentifierRef` (`oid`, `parameters`), `SubjectPublicKeyInfoRef` (`algorithm`, `subject_public_key`) |
+| `pkcs8` | `PrivateKeyInfoRef` (`algorithm`, `private_key`, `public_key`), `version_of` |
 
 ### What is missing
 
-- The derive macros `Sequence`, `Choice`, `Enumerated` and `ValueOrd`. A struct is read and written by hand, as in
-  the [example](example/src/main.rt).
+- The derive macros `Sequence`, `Choice`, `Enumerated` and `ValueOrd`. A struct is read and written by hand, with
+  its proofs, as [`spki/src/lib.rt`](spki/src/lib.rt) does for SubjectPublicKeyInfo.
 - The signed Rust integers `i8` to `i128`. `IntRef` reads a signed INTEGER of any length.
 - `SetOf` on the stack, `SequenceOf` of a fixed size, and the owned types `Any`, `Uint`, `Int`, `OctetString`,
   `BitString` and the owned strings.
 - `TeletexString`, `VideotexString`, `BmpString`, `Real`, and the `time` and `chrono` conversions.
 - `PemReader`, `PemWriter` and the `pem` feature; `Reader` and `Writer` as traits; `SliceWriter` into a fixed buffer.
-- `spki` and `pkcs8`, which the crate's family puts on top of it.
+- PEM, the text form of key and certificate files. [pem-rattle](https://github.com/jiayaoqijia/pem-rattle) reads and
+  writes it, proved, and the bytes that it gives go into `from_der` here. It takes one block with CRLF line endings
+  and lines of 64 characters.
+- From `spki`: the owned `SubjectPublicKeyInfoOwned`, the traits `DecodePublicKey` and `EncodePublicKey`,
+  fingerprints, and `AlgorithmIdentifier` with parameters of other types than `AnyRef`.
+- From `pkcs8`: `EncryptedPrivateKeyInfo` and encryption, the traits `DecodePrivateKey` and `EncodePrivateKey`, the
+  owned types, and attributes.
 
 ### What is different
 
@@ -378,6 +413,8 @@ as in the crate. Only `Vec<T>`, `SetOfVec<T>` and `ObjectIdentifier` own their b
   gives the bytes without the 0.
 - `ObjectIdentifier` holds at most 39 bytes, as `const-oid`'s default does.
 - A struct that is a SEQUENCE is read with `SequenceRef` and its reader, because there is no derive macro.
+- `PrivateKeyInfoRef` has no field for attributes, so an input with attributes is the encoding of no value, and is
+  refused.
 - Every input that isn't DER is refused.
 
 ## Use it with an AI model
@@ -413,22 +450,25 @@ help with the language and its proofs, so install them too.
 | [`der/src`](der/src) | The code, with its contracts, and the unit tests in `tests.rt` |
 | [`der/specs`](der/specs) | The encodings of the types, and lemmas about them |
 | [`der/proofs`](der/proofs) | The proofs |
-| [`example`](example) | A SubjectPublicKeyInfo written by hand, with an EC key and an RSA key |
+| [`spki`](spki) | `AlgorithmIdentifierRef` and `SubjectPublicKeyInfoRef`, with their specs and proofs |
+| [`pkcs8`](pkcs8) | `PrivateKeyInfoRef`, with its specs and proofs |
+| [`example`](example) | Public keys as SubjectPublicKeyInfo, an EC key and an RSA key, and a private key as PKCS #8 |
 | [`skills`](skills) | The [skill for AI models](#use-it-with-an-ai-model) |
 | [`tests/oracle`](tests/oracle) | A Rust program that writes what the Rust crate gives |
 | [`tests/vector_test`](tests/vector_test) | The proved program that compares |
 | [`bench`](bench) | The benchmarks, here and in Rust |
-| [`licenses`](licenses) | The licenses of `der` and `const-oid` |
+| [`licenses`](licenses) | The licenses of `der`, `const-oid`, `spki` and `pkcs8` |
 
 ## Tests
 
-The [oracle](tests/oracle/src/main.rs) takes 21 types, and for each it writes 2,000 random values with the Rust crate
-0.8.3 and `const-oid` 0.10.3, and 2,000 encodings damaged in one of twelve ways: a byte changed, cut off or added, a
-length in the long form, a 0 in front of an INTEGER, a tag changed, two items swapped, and more. An input that X.690
-refuses outright, such as a SET OF out of order, is marked so, and the crate isn't asked. The proved program reads each
-input and compares: a value has to come back with the same bytes, and a refused input has to be refused.
+The [oracle](tests/oracle/src/main.rs) takes 24 types, and for each it writes 2,000 random values with the Rust crates
+`der` 0.8.3, `const-oid` 0.10.3, `spki` 0.8.1 and `pkcs8` 0.11.0, and 2,000 encodings damaged in one of twelve ways: a
+byte changed, cut off or added, a length in the long form, a 0 in front of an INTEGER, a tag changed, two items swapped,
+and more. An input that X.690 refuses outright, such as a SET OF out of order, is marked so, and the crate isn't asked.
+The proved program reads each input and compares: a value has to come back with the same bytes, and a refused input has
+to be refused.
 
-84,000 cases: 49,771 values read and written alike, 34,229 inputs refused, 86 of them with another kind of error than
+96,000 cases: 56,470 values read and written alike, 39,530 inputs refused, 129 of them with another kind of error than
 the crate's. None fails.
 
 The unit tests in [`der/src/tests.rt`](der/src/tests.rt) check known encodings, such as 65537, `Test User 1` as a
@@ -475,27 +515,52 @@ count: a long length taken for a short one, a long length with a 0 in front, an 
 whose 0 in front is counted, a length of 128 counted as short, `bytes_le` putting a longer encoding before one that
 begins it or a larger byte first, and six ways of breaking the order checks of SET OF and `SetOfVec::from_sorted`.
 
+In `spki` and `pkcs8`, 17 more were planted, and all were refused. These 11 count:
+
+| Planted bug | Refused at |
+|---|---|
+| AlgorithmIdentifier: the OID counted twice in the length | the result of `value_len` |
+| AlgorithmIdentifier: every input refused | the clause missing of `decode_value`, over a length |
+| SubjectPublicKeyInfo: the key counted twice in the length | the result of `value_len` |
+| SubjectPublicKeyInfo: an input of 2<sup>32</sup> − 1 bytes refused | the clause missing of `decode_value` |
+| PrivateKeyInfo: the version counted as the algorithm in the length | the result of `value_len` |
+| `version_of`: 2 for a key with a public key | the result of `version_of` |
+| `public_len`: one byte for no public key | the clause ok of `public_len` |
+| `write_public`: an error for no public key | the clause error of `write_public` |
+| PrivateKeyInfo: every input refused | the clause missing of `decode_value`, over a length |
+| PrivateKeyInfo: version 1 refused | the clause missing of `decode_value` |
+| PrivateKeyInfo: the public key looked for under `[0]` | the clauses of `decode_value` where no public key is found |
+
+Six were refused only because an answer written by hand no longer fitted: bytes after the last field allowed, in each
+of the three types; the parameters read only when the reader is finished; the version not compared with the public
+key; and the public key left out when a key is written.
+
 </details>
 
 ## Benchmarks
 
-One call, and the lower the better. `Rust` is `der` 0.8.3 compiled by rustc 1.97 with LTO. Rattle always assumes a
-processor with AVX2, and the last column lets rustc assume it too.
+One call, and the lower the better. `Rust` is `der` 0.8.3, `spki` 0.8.1 and `pkcs8` 0.11.0 compiled by rustc 1.97 with
+LTO. Rattle always assumes a processor with AVX2, and the last column lets rustc assume it too.
 
 | Operation | This crate | Rust | Rust with AVX2 |
 |:--|--:|--:|--:|
-| `u64::from_der` | 22.4 ns | 38.8 ns | 37.6 ns |
-| `u64::to_der` | 41.1 ns | 67.0 ns | 65.1 ns |
-| `ObjectIdentifier::from_der`, 7 bytes | 36.0 ns | 49.2 ns | 48.3 ns |
-| `OctetStringRef::from_der`, 1,000 bytes | 12.3 ns | 24.1 ns | 24.1 ns |
-| SEQUENCE OF 16 INTEGERs of 32 bytes, `from_der` | 240 ns | 478 ns | 470 ns |
-| SEQUENCE OF 16 INTEGERs of 32 bytes, `to_der` | 266 ns | 336 ns | 316 ns |
-| SET OF 32 INTEGERs in order, `from_der` | 689 ns | 1.60 µs | 1.61 µs |
-| `UtcTime::from_der` | 41.1 ns | 86.8 ns | 85.6 ns |
-| `Utf8StringRef::from_der`, 58 bytes | 37.4 ns | 54.5 ns | 58.2 ns |
+| `u64::from_der` | 24.4 ns | 41.3 ns | 42.8 ns |
+| `u64::to_der` | 31.5 ns | 67.3 ns | 66.6 ns |
+| `ObjectIdentifier::from_der`, 7 bytes | 36.3 ns | 76.8 ns | 79.4 ns |
+| `OctetStringRef::from_der`, 1,000 bytes | 12.6 ns | 29.3 ns | 30.0 ns |
+| SEQUENCE OF 16 INTEGERs of 32 bytes, `from_der` | 243 ns | 488 ns | 504 ns |
+| SEQUENCE OF 16 INTEGERs of 32 bytes, `to_der` | 135 ns | 326 ns | 345 ns |
+| SET OF 32 INTEGERs in order, `from_der` | 678 ns | 1.79 µs | 1.76 µs |
+| `UtcTime::from_der` | 41.3 ns | 92.2 ns | 91.5 ns |
+| `Utf8StringRef::from_der`, 58 bytes | 38.9 ns | 60.0 ns | 69.3 ns |
+| `SubjectPublicKeyInfoRef::from_der`, an EC key on P-256 | 86.3 ns | 199 ns | 204 ns |
+| `SubjectPublicKeyInfoRef::to_der`, the same | 82.6 ns | 117 ns | 112 ns |
+| `PrivateKeyInfoRef::from_der`, an Ed25519 key with its public key | 103 ns | 288 ns | 292 ns |
+| `PrivateKeyInfoRef::to_der`, the same | 112 ns | 131 ns | 128 ns |
 
 Measured on an Intel Xeon at 2.2 GHz with 32 cores, while other programs kept it busy, so the numbers vary from run to
-run. Each is the least of 3 runs.
+run. Each is the least of 3 runs, all in one session. `to_der` computes the length first and allocates once, as the
+crate does.
 
 `cargo run --release --manifest-path bench/rust/Cargo.toml` and `bazel run //bench` time the same operations.
 
@@ -513,7 +578,15 @@ value that they read as the same. Signatures over DER, such as those of certific
 ### Is the kind of error proved?
 
 No. The proofs say when there is an error, and that there is no value then. Which kind of error comes back is tested
-against the crate, and differs in 86 of 34,229 refusals.
+against the crate, and differs in 129 of 39,530 refusals.
+
+### How do I read a key or certificate file?
+
+Most such files are PEM: base64 between `-----BEGIN` and `-----END` lines.
+[pem-rattle](https://github.com/jiayaoqijia/pem-rattle) reads that text form and gives the bytes, and those go into
+`from_der` here, such as `SubjectPublicKeyInfoRef::from_der` for `PUBLIC KEY` or `PrivateKeyInfoRef::from_der` for
+`PRIVATE KEY`. pem-rattle takes one block with CRLF line endings and lines of 64 characters, so a file with other line
+endings has to be converted first. A file that is DER already goes into `from_der` as it is.
 
 ### Can I use it from Rust or C?
 

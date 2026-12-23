@@ -1,0 +1,163 @@
+// Copyright 2026 The der-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! PKCS #8 PrivateKeyInfo (RFC 5208, and OneAsymmetricKey of RFC 5958), after the Rust crate `pkcs8`, in DER. Each
+//! value has one encoding, and `from_der` reads exactly the encodings.
+
+#![targets("x86_64-linux")]
+#![total]
+
+use der::{
+    BitStringRef, Decode, DecodeValue, Encode, EncodeValue, Error, ErrorKind, FixedTag, Length, OctetStringRef,
+    Result, SliceReader, Tag, decode_implicit, encode_implicit, implicit_len,
+};
+use spki::AlgorithmIdentifierRef;
+
+ghost { from native.List use length };
+ghost { from Rattle.der.specs.Lemmas.Lengths use tlv_some };
+ghost { from Rattle.der.types use Sequence };
+ghost { from Rattle.pkcs8.specs.Lemmas use key_unique };
+
+/// A private key, with its algorithm, and its public key if there is one. The version is 1 if there is one, else 0.
+#[derive(Clone, Drop)]
+pub struct PrivateKeyInfoRef<'a> {
+    pub algorithm: AlgorithmIdentifierRef<'a>,
+    pub private_key: OctetStringRef<'a>,
+    pub public_key: Option<BitStringRef<'a>>,
+}
+
+/// The length of two parts one after the other, or an error if that is 2 ^ 32 or more
+fn sum(a: Length, b: Length) -> Result<Length>
+    ensures ok { (it : _) → result ≡ Ok it → it.field-0 ≡ a.field-0 + b.field-0 }
+    ensures error { (error : _) → result ≡ Err error → 2 ^ 32 ≤ a.field-0 + b.field-0 }
+{
+    let total = a.value() as u64 + b.value() as u64;
+    if total > u32::MAX as u64 {
+        return Err(Error::new(ErrorKind::Overflow));
+    }
+    Ok(Length::new(total as u32))
+}
+
+/// The version that goes with the public key: 1 if there is one, else 0
+pub fn version_of(public_key: &Option<BitStringRef>) -> u8
+    ensures { result ≡ specs.version_of public_key.now }
+{
+    match public_key {
+        Some(_) => 1,
+        None => 0,
+    }
+}
+
+/// How many bytes the public key takes, if there is one
+fn public_len(public_key: &Option<BitStringRef>) -> Result<Length>
+    ensures ok {
+        (it : _) → result ≡ Ok it → it.field-0 ≡ length (specs.public_part public_key.now)
+    }
+    ensures error {
+        (error : _) → result ≡ Err error → 2 ^ 32 ≤ length (specs.public_part public_key.now)
+    }
+{
+    match public_key {
+        Some(key) => implicit_len(1, key),
+        None => Ok(Length::new(0)),
+    }
+}
+
+/// Writes the public key, if there is one.
+fn write_public(public_key: &Option<BitStringRef>, out: &mut Vec<u8>) -> Result<()>
+    ensures ok {
+        (it : _) → result ≡ Ok it → out.new ≡ out.old ++ specs.public_part public_key.now
+    }
+    ensures error {
+        (error : _) → result ≡ Err error →
+        (out.new ≡ out.old) × (2 ^ 32 ≤ length (specs.public_part public_key.now))
+    }
+{
+    match public_key {
+        Some(key) => encode_implicit(1, key, out),
+        None => Ok(()),
+    }
+}
+
+impl<'a> EncodeValue for PrivateKeyInfoRef<'a> {
+    ghost content = { specs.key_content };
+
+    fn value_len(&self) -> Result<Length> {
+        let version = version_of(&self.public_key).encoded_len()?;
+        let algorithm = self.algorithm.encoded_len()?;
+        let private_key = self.private_key.encoded_len()?;
+        let public_key = public_len(&self.public_key)?;
+        sum(version, sum(algorithm, sum(private_key, public_key)?)?)
+    }
+
+    fn encode_value(&self, out: &mut Vec<u8>) {
+        let _ = version_of(&self.public_key).encode(out);
+        let _ = self.algorithm.encode(out);
+        let _ = self.private_key.encode(out);
+        let _ = write_public(&self.public_key, out);
+    }
+}
+
+impl<'a> FixedTag for PrivateKeyInfoRef<'a> {
+    ghost the_tag = { Sequence };
+
+    fn tag() -> Tag {
+        Tag::Sequence
+    }
+}
+
+impl<'a> DecodeValue<'a> for PrivateKeyInfoRef<'a> {
+    ghost fits = { specs.key_fits };
+    ghost unique = { key_unique };
+
+    fn decode_value(content: &'a [u8]) -> Result<PrivateKeyInfoRef<'a>> {
+        if content.len() > u32::MAX as usize {
+            return Err(Error::new(ErrorKind::Length { tag: Tag::Sequence }));
+        }
+        let mut reader = SliceReader::new(content)?;
+        let version = u8::decode(&mut reader)?;
+        if version > 1 {
+            return Err(Error::new(ErrorKind::Value { tag: Tag::Integer }));
+        }
+        let algorithm = AlgorithmIdentifierRef::decode(&mut reader)?;
+        let private_key = OctetStringRef::decode(&mut reader)?;
+        let public_key = if reader.is_finished() {
+            None
+        } else {
+            match decode_implicit::<BitStringRef>(&mut reader, 1)? {
+                Some(key) => Some(key),
+                None => return Err(Error::new(ErrorKind::TrailingData {
+                    decoded: Length::new(0),
+                    remaining: Length::new(0),
+                })),
+            }
+        };
+        if version != version_of(&public_key) {
+            return Err(Error::new(ErrorKind::Value { tag: Tag::Integer }));
+        }
+        reader.finish()?;
+        Ok(PrivateKeyInfoRef { algorithm, private_key, public_key })
+    }
+}
+
+impl<'a> Encode for PrivateKeyInfoRef<'a> {
+    ghost encoding = { specs.key_encoding };
+
+    fn encoded_len(&self) -> Result<Length> {
+        der::encoded_len_fixed(self)
+    }
+
+    fn encode(&self, out: &mut Vec<u8>) -> Result<()> {
+        der::encode_fixed(self, out)
+    }
+}
+
+impl<'a> Decode<'a> for PrivateKeyInfoRef<'a> {
+    ghost fits = { specs.key_whole_fits };
+    ghost small = { λ _ fits. fits.1 };
+    ghost some = { λ it _. tlv_some Sequence (specs.key_content it) };
+
+    fn decode(reader: &mut SliceReader<'a>) -> Result<PrivateKeyInfoRef<'a>> {
+        der::decode_fixed(reader)
+    }
+}

@@ -11,13 +11,15 @@
 //
 // Half the inputs are encodings of random values. The others are those encodings damaged: a byte changed, cut off,
 // added or removed, a length written long, an INTEGER padded, a tag changed, a SET OF out of order, a BIT STRING with
-// its unused bits set, an OID arc that begins with 0x80.
+// its unused bits set, an OID arc that begins with 0x80, a PrivateKeyInfo version that doesn't go with its public key.
 
 use der::asn1::{
     AnyRef, BitStringRef, GeneralizedTime, Ia5StringRef, IntRef, Null, ObjectIdentifier, OctetStringRef,
     PrintableStringRef, SetOfVec, UintRef, UtcTime, Utf8StringRef,
 };
 use der::{DateTime, Decode, Encode, Tag, TagNumber};
+use pkcs8::PrivateKeyInfoRef;
+use spki::{AlgorithmIdentifierRef, SubjectPublicKeyInfoRef};
 use std::fmt::Write as _;
 use std::io::Write as _;
 
@@ -83,9 +85,9 @@ fn answer<'a, T: Decode<'a, Error = der::Error> + Encode>(input: &'a [u8]) -> St
     }
 }
 
-const TYPES: [&str; 21] = [
+const TYPES: [&str; 24] = [
     "bool", "u8", "u16", "u32", "u64", "u128", "int", "uint", "bits", "octets", "null", "oid", "utf8", "printable",
-    "ia5", "utc", "generalized", "any", "seq", "set", "seqint",
+    "ia5", "utc", "generalized", "any", "seq", "set", "seqint", "algid", "spki", "pkcs8",
 ];
 
 fn read(name: &str, input: &[u8]) -> String {
@@ -111,6 +113,9 @@ fn read(name: &str, input: &[u8]) -> String {
         "seq" => answer::<Vec<u8>>(input),
         "set" => answer::<SetOfVec<u8>>(input),
         "seqint" => answer::<Vec<IntRef>>(input),
+        "algid" => answer::<AlgorithmIdentifierRef>(input),
+        "spki" => answer::<SubjectPublicKeyInfoRef>(input),
+        "pkcs8" => answer::<PrivateKeyInfoRef>(input),
         _ => unreachable!(),
     }
 }
@@ -228,8 +233,49 @@ fn value(r: &mut Random, name: &str) -> Vec<u8> {
             let items: Vec<IntRef> = contents.iter().map(|c| IntRef::new(c).unwrap()).collect();
             items.to_der().unwrap()
         }
+        "algid" => {
+            let mut content = value(r, "oid");
+            match r.below(3) {
+                0 => {}
+                1 => content.extend(value(r, "null")),
+                _ => content.extend(value(r, "any")),
+            }
+            tlv(0x30, &content)
+        }
+        "spki" => {
+            let mut content = value(r, "algid");
+            content.extend(value(r, "bits"));
+            tlv(0x30, &content)
+        }
+        "pkcs8" => {
+            let public = r.below(2) == 1;
+            let mut content = (public as u8).to_der().unwrap();
+            content.extend(value(r, "algid"));
+            content.extend(value(r, "octets"));
+            if public {
+                let mut bits = value(r, "bits");
+                bits[0] = 0x81;
+                content.extend(bits);
+            }
+            tlv(0x30, &content)
+        }
         _ => unreachable!(),
     }
+}
+
+/// An identifier of one byte, the length in DER, and the content
+fn tlv(tag: u8, content: &[u8]) -> Vec<u8> {
+    let mut bytes = vec![tag];
+    let size = content.len();
+    if size < 0x80 {
+        bytes.push(size as u8);
+    } else {
+        let digits: Vec<u8> = size.to_be_bytes().iter().copied().skip_while(|b| *b == 0).collect();
+        bytes.push(0x80 | digits.len() as u8);
+        bytes.extend(digits);
+    }
+    bytes.extend(content);
+    bytes
 }
 
 /// Where the content begins: after the identifier and the length
@@ -262,37 +308,71 @@ fn items(content: &[u8]) -> Option<Vec<&[u8]>> {
     Some(list)
 }
 
-/// Whether X.690 refuses the input outright: an OID arc that begins with 0x80 (8.19.2), a BIT STRING whose unused
-/// bits aren't 0 (11.2.1), or a SET OF whose encodings aren't in order (11.6)
-fn refused_by_x690(name: &str, input: &[u8]) -> bool {
+/// The first value of the input, with one byte of identifier: its identifier, its content and what follows it
+fn split(input: &[u8]) -> Option<(u8, &[u8], &[u8])> {
     if input.len() < 2 {
-        return false;
+        return None;
     }
     let (start, size) = if input[1] < 0x80 {
         (2, input[1] as usize)
     } else {
         let digits = (input[1] - 0x80) as usize;
         if digits == 0 || digits > 4 || 2 + digits > input.len() {
-            return false;
+            return None;
         }
         (2 + digits, input[2..2 + digits].iter().fold(0usize, |n, b| n * 256 + *b as usize))
     };
-    if start + size != input.len() {
-        return false;
+    if start + size > input.len() {
+        return None;
     }
-    let content = &input[start..];
+    Some((input[0], &input[start..start + size], &input[start + size..]))
+}
+
+/// An OID arc that begins with 0x80 (X.690 8.19.2)
+fn bad_oid(content: &[u8]) -> bool {
+    (0..content.len()).any(|i| content[i] == 0x80 && (i == 0 || content[i - 1] < 0x80))
+}
+
+/// A BIT STRING whose unused bits aren't 0 (X.690 11.2.1)
+fn bad_bits(content: &[u8]) -> bool {
+    content.len() > 1 && content[0] > 0 && content[0] < 8 && content[content.len() - 1] & ((1u8 << content[0]) - 1) != 0
+}
+
+/// Whether the content of an AlgorithmIdentifier begins with an OID that X.690 refuses
+fn bad_algorithm(content: &[u8]) -> bool {
+    matches!(split(content), Some((0x06, oid, _)) if bad_oid(oid))
+}
+
+/// Whether X.690 refuses the input outright: an OID arc that begins with 0x80 (8.19.2), a BIT STRING whose unused
+/// bits aren't 0 (11.2.1), or a SET OF whose encodings aren't in order (11.6), also as a part of a SEQUENCE
+fn refused_by_x690(name: &str, input: &[u8]) -> bool {
+    let content = match split(input) {
+        Some((_, content, rest)) if rest.is_empty() => content,
+        _ => return false,
+    };
     match name {
-        "oid" => (0..content.len()).any(|i| content[i] == 0x80 && (i == 0 || content[i - 1] < 0x80)),
-        "bits" => {
-            content.len() > 1
-                && content[0] > 0
-                && content[0] < 8
-                && content[content.len() - 1] & ((1u8 << content[0]) - 1) != 0
-        }
+        "oid" => bad_oid(content),
+        "bits" => bad_bits(content),
         "set" => match items(content) {
             Some(list) => list.windows(2).any(|pair| pair[0] > pair[1]),
             None => false,
         },
+        "algid" => bad_algorithm(content),
+        "spki" => match split(content) {
+            Some((_, algorithm, rest)) => {
+                bad_algorithm(algorithm) || matches!(split(rest), Some((0x03, bits, _)) if bad_bits(bits))
+            }
+            None => false,
+        },
+        "pkcs8" => {
+            let Some((_, _, rest)) = split(content) else { return false };
+            let Some((_, algorithm, rest)) = split(rest) else { return false };
+            if bad_algorithm(algorithm) {
+                return true;
+            }
+            let Some((_, _, rest)) = split(rest) else { return false };
+            matches!(split(rest), Some((0x81, bits, _)) if bad_bits(bits))
+        }
         _ => false,
     }
 }
@@ -360,6 +440,9 @@ fn damage(r: &mut Random, name: &str, good: &[u8]) -> Vec<u8> {
             if name == "oid" && bytes.len() > 3 && bytes[1] < 0x7f {
                 bytes[1] += 1;
                 bytes.insert(3, 0x80);
+            } else if name == "pkcs8" && start + 2 < bytes.len() {
+                // the version that doesn't go with the public key
+                bytes[start + 2] ^= 1;
             } else {
                 bytes.insert(at, r.next() as u8);
             }

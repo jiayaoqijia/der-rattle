@@ -8,6 +8,8 @@ use std::hint::black_box;
 use std::time::Instant;
 
 use der::{Decode, Encode, IntRef, ObjectIdentifier, OctetStringRef, SetOfVec, UtcTime, Utf8StringRef};
+use pkcs8::PrivateKeyInfoRef;
+use spki::SubjectPublicKeyInfoRef;
 
 const COUNT: usize = 1000;
 const RUNS: usize = 51;
@@ -146,6 +148,44 @@ pub fn all() {
     report("UTF8String of 58 bytes: from_der", || {
         for _ in 0..COUNT {
             black_box(Utf8StringRef::from_der(black_box(&text)).unwrap());
+        }
+    });
+
+    let mut algorithm = tlv(0x06, &[0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01]);
+    algorithm.extend(tlv(0x06, &[0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07]));
+    let mut point = vec![0x00, 0x04];
+    point.extend(random.bytes(64));
+    let mut key = tlv(0x30, &algorithm);
+    key.extend(tlv(0x03, &point));
+    let public = tlv(0x30, &key);
+    report("SubjectPublicKeyInfo, EC P-256: from_der", || {
+        for _ in 0..COUNT {
+            black_box(SubjectPublicKeyInfoRef::from_der(black_box(&public)).unwrap());
+        }
+    });
+    let read = SubjectPublicKeyInfoRef::from_der(&public).unwrap();
+    report("SubjectPublicKeyInfo, EC P-256: to_der", || {
+        for _ in 0..COUNT {
+            black_box(black_box(&read).to_der().unwrap());
+        }
+    });
+
+    let mut content = vec![0x02, 0x01, 0x01];
+    content.extend(tlv(0x30, &tlv(0x06, &[0x2b, 0x65, 0x70])));
+    content.extend(tlv(0x04, &tlv(0x04, &random.bytes(32))));
+    let mut bits = vec![0x00];
+    bits.extend(random.bytes(32));
+    content.extend(tlv(0x81, &bits));
+    let private = tlv(0x30, &content);
+    report("PKCS #8 Ed25519 key with its public key: from_der", || {
+        for _ in 0..COUNT {
+            black_box(PrivateKeyInfoRef::from_der(black_box(&private)).unwrap());
+        }
+    });
+    let read = PrivateKeyInfoRef::from_der(&private).unwrap();
+    report("PKCS #8 Ed25519 key with its public key: to_der", || {
+        for _ in 0..COUNT {
+            black_box(black_box(&read).to_der().unwrap());
         }
     });
 }

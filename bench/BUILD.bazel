@@ -5,6 +5,8 @@ rattle_binary(
     deps = [
         "@rattle//library/std",
         "//der",
+        "//pkcs8",
+        "//spki",
     ],
     o3 = True,
 )
